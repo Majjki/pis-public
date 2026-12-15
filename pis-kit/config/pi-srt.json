@@ -1,0 +1,23 @@
+{
+  "allowPty": true,
+  "network": {
+    "allowedDomains": ["127.0.0.1:__PORT__"],
+    "deniedDomains": []
+  },
+  "filesystem": {
+    "denyRead": [
+      "~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gh", "~/.omp",
+      "~/.npmrc", "~/.netrc", "~/.docker", "~/.kube",
+      "~/Library/Keychains", "~/Library/Application Support/Firefox",
+      ".env", ".env.*"
+    ],
+    "allowWrite": [".", "~/.pi", "/private/tmp"],
+    "denyWrite": [
+      "~/.pi/agent/bin", "~/.pi/agent/extensions", "~/.pi/agent/prompts",
+      "~/.pi/agent/SYSTEM.md", "~/.pi/agent/APPEND_SYSTEM.md", "~/.pi/agent/AGENTS.md",
+      "~/.pi/agent/models.json", "~/.pi/agent/settings.json",
+      ".env", "AGENTS.md", "CLAUDE.md",
+      ".pi/extensions", ".pi/SYSTEM.md", ".pi/APPEND_SYSTEM.md", ".pi/settings.json"
+    ]
+  }
+}

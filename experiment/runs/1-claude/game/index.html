@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>NEON FLAP</title>
+<style>
+  :root{
+    --cyan:#00f5ff; --magenta:#ff2bd6; --bg:#05010f;
+  }
+  *{ margin:0; padding:0; box-sizing:border-box; }
+  html,body{ height:100%; }
+  body{
+    background: radial-gradient(120% 90% at 50% 0%, #12042e 0%, var(--bg) 55%, #02000a 100%);
+    display:flex; align-items:center; justify-content:center;
+    overflow:hidden; touch-action:manipulation;
+    font-family:"Courier New", ui-monospace, monospace;
+  }
+  #stage{
+    position:relative;
+    aspect-ratio: 2 / 3;
+    height:min(96vh, 96vw * 1.5);
+    border-radius:14px;
+    box-shadow:
+      0 0 22px rgba(0,245,255,.35),
+      0 0 90px rgba(255,43,214,.25),
+      inset 0 0 0 1px rgba(0,245,255,.35);
+    overflow:hidden;
+  }
+  canvas{ display:block; width:100%; height:100%; cursor:pointer; }
+  #scanlines, #vignette{
+    position:absolute; inset:0; pointer-events:none; border-radius:14px;
+  }
+  #scanlines{
+    background: repeating-linear-gradient(
+      to bottom,
+      rgba(255,255,255,.035) 0px, rgba(255,255,255,.035) 1px,
+      transparent 1px, transparent 3px);
+    mix-blend-mode:overlay;
+  }
+  #vignette{
+    background: radial-gradient(90% 80% at 50% 45%, transparent 55%, rgba(0,0,10,.55) 100%);
+  }
+  #join{
+    position:absolute; left:0; right:0; top:52%;
+    display:flex; flex-direction:column; align-items:center; gap:12px;
+  }
+  #join[hidden]{ display:none; }
+  #join input, #join button{
+    font:bold 20px "Courier New", monospace; letter-spacing:2px;
+    color:#eafcff; background:rgba(6,2,20,.85);
+    border:2px solid var(--cyan); border-radius:8px; padding:10px 14px;
+    box-shadow:0 0 14px rgba(0,245,255,.45); outline:none;
+  }
+  #join input{ width:70%; text-align:center; }
+  #join button{ border-color:var(--magenta); box-shadow:0 0 14px rgba(255,43,214,.5); cursor:pointer; }
+  #join p{ color:#ff7ab8; font-size:15px; min-height:1.2em; text-align:center; padding:0 16px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game" width="480" height="720"></canvas>
+  <div id="scanlines"></div>
+  <div id="vignette"></div>
+  <form id="join" hidden>
+    <input id="name" maxlength="16" placeholder="YOUR NAME" autocomplete="off" enterkeyhint="go">
+    <button type="submit">JOIN</button>
+    <p id="joinMsg"></p>
+  </form>
+</div>
+<script>
+(() => {
+'use strict';
+
+// ---------- constants ----------
+const W = 480, H = 720;
+const GROUND = H - 84;
+const BIRD_X = 130, BIRD_R = 13;
+const GRAVITY = 2000, FLAP = -560, MAX_FALL = 950;
+const PIPE_W = 76, CAP_H = 26;
+const COL = {
+  cyan:'#00f5ff', magenta:'#ff2bd6', gold:'#ffd23d',
+  white:'#eafcff', bgTop:'#0b0121', bgMid:'#1a0533', bgLow:'#33084a'
+};
+
+// ---------- canvas ----------
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const DPR = Math.min(window.devicePixelRatio || 1, 2);
+canvas.width = W * DPR;
+canvas.height = H * DPR;
+ctx.scale(DPR, DPR);
+
+// ---------- state ----------
+// join: typing a name | lobby: waiting for start | countdown: 3-2-1 before a round
+// play: flying | dead: crashed, watching the others | results: podium, then back to lobby
+let state = 'join';
+let t = 0, score = 0, best = 0, newBest = false;
+let deathT = 0, shake = 0, flash = 0, flapAnim = 0;
+try { best = parseInt(localStorage.getItem('neonflap.best') || '0', 10) || 0; } catch (e) {}
+
+const bird = { x: BIRD_X, y: H * 0.44, vy: 0, rot: 0 };
+let pipes = [];
+const trail = [];
+const parts = [];
+const stars = [];
+for (let i = 0; i < 80; i++) {
+  stars.push({ x: Math.random() * W, y: Math.random() * (GROUND - 60),
+               r: Math.random() * 1.6 + 0.4, p: Math.random() * Math.PI * 2 });
+}
+
+// ---------- audio (webaudio, no assets) ----------
+const SFX = {
+  ac: null,
+  ensure() {
+    if (!this.ac) {
+      try { this.ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+    }
+    if (this.ac && this.ac.state === 'suspended') this.ac.resume();
+  },
+  tone(f0, f1, dur, type, vol) {
+    if (!this.ac) return;
+    const t0 = this.ac.currentTime;
+    const o = this.ac.createOscillator();
+    const g = this.ac.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t0);
+    o.frequency.exponentialRampToValueAtTime(Math.max(f1, 1), t0 + dur);
+    g.gain.setValueAtTime(vol, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g).connect(this.ac.destination);
+    o.start(t0); o.stop(t0 + dur + 0.02);
+  },
+  flap()  { this.tone(340, 620, 0.09, 'square', 0.05); },
+  point() { this.tone(880, 880, 0.06, 'square', 0.05);
+            setTimeout(() => this.tone(1320, 1320, 0.09, 'square', 0.05), 70); },
+  crash() { this.tone(300, 40, 0.4, 'sawtooth', 0.09); }
+};
+
+// ---------- helpers ----------
+// Difficulty follows pipes the course has passed (equal to your score while alive), not your
+// score, so the course stays identical for everyone, including players watching after a crash.
+let passed = 0;
+function pipeSpeed() { return 170 + Math.min(passed, 60) * 1.5; }
+function gapSize()   { return 185 - Math.min(passed * 0.8, 35); }
+
+// Seeded PRNG so every player in a round flies the same pipes.
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let r = Math.imul(a ^ (a >>> 15), 1 | a);
+    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+let courseRng = mulberry32(1);
+
+function spawnPipe() {
+  const gap = gapSize();
+  const lo = 90 + gap / 2, hi = GROUND - 90 - gap / 2;
+  pipes.push({
+    x: W + 40,
+    gapY: lo + courseRng() * (hi - lo),
+    gap: gap,
+    scored: false,
+    i: (pipes.length ? pipes[pipes.length - 1].i : -1) + 1
+  });
+}
+
+function burst(x, y, col, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, s = 60 + Math.random() * 260;
+    parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 60,
+                 life: 0.5 + Math.random() * 0.6, t: 0, col });
+  }
+}
+
+function resetBird() {
+  score = 0; passed = 0; newBest = false;
+  bird.y = H * 0.44; bird.vy = 0; bird.rot = 0;
+  pipes = []; trail.length = 0;
+}
+
+function die() {
+  state = 'dead'; deathT = 0; shake = 1; flash = 1;
+  burst(bird.x, bird.y, COL.cyan, 26);
+  burst(bird.x, bird.y, COL.magenta, 18);
+  SFX.crash();
+  if (score > best) {
+    best = score; newBest = true;
+    try { localStorage.setItem('neonflap.best', String(best)); } catch (e) {}
+  }
+  stopUpdates();
+  post('/dead', { id: me.id, score, time: (performance.now() - goAt) / 1000 });
+}
+
+// ---------- network ----------
+const me = { id: null, name: '' };
+let lobby = { players: [], hostId: null };
+let others = new Map();         // id -> { name, y, drawY, alive } from the latest `state` event
+let aliveCount = 0, roundSize = 0;
+let goAt = 0;                   // performance.now() when the countdown ends
+let ranking = [], resultsT = 0;
+let events = null, updateTimer = null, joinRetry = null, goTimer = null;
+
+const joinForm = document.getElementById('join');
+const nameInput = document.getElementById('name');
+const joinMsg = document.getElementById('joinMsg');
+
+function post(path, body) {
+  return fetch(path, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
+  });
+}
+
+function showJoin(msg) {
+  state = 'join';
+  if (events) { events.close(); events = null; }
+  stopUpdates();
+  clearTimeout(goTimer);
+  me.id = null;
+  joinMsg.textContent = msg || '';
+  joinForm.hidden = false;
+}
+
+async function join(name) {
+  clearTimeout(joinRetry);
+  name = name.trim();
+  if (!name || name.length > 16) { joinMsg.textContent = 'NAME MUST BE 1-16 CHARACTERS'; return; }
+  try { localStorage.setItem('neonflap.name', name); } catch (e) {}
+  let res;
+  try { res = await post('/join', { name }); } catch (e) { res = null; }
+  if (!res || res.status === 409) {
+    // Server unreachable or a round is running: try again shortly.
+    joinMsg.textContent = res ? 'ROUND IN PROGRESS - JOINING SOON' : 'NO CONNECTION - RETRYING';
+    joinRetry = setTimeout(() => join(name), 2000);
+    return;
+  }
+  if (!res.ok) { joinMsg.textContent = 'COULD NOT JOIN (' + res.status + ')'; return; }
+  me.id = (await res.json()).id;
+  me.name = name;
+  joinForm.hidden = true;
+  nameInput.blur();
+  state = 'lobby';
+  listen();
+}
+
+function listen() {
+  events = new EventSource('/events?id=' + encodeURIComponent(me.id));
+  events.addEventListener('lobby', (e) => { lobby = JSON.parse(e.data); });
+  events.addEventListener('start', (e) => onStart(JSON.parse(e.data)));
+  events.addEventListener('state', (e) => onState(JSON.parse(e.data)));
+  events.addEventListener('results', (e) => onResults(JSON.parse(e.data)));
+  // EventSource retries on its own; CLOSED means the server refused us (e.g. it restarted
+  // and no longer knows our id), so the only way back in is to join again.
+  events.onerror = () => {
+    if (events && events.readyState === EventSource.CLOSED) showJoin('DISCONNECTED - JOIN AGAIN');
+  };
+}
+
+function onStart({ seed, startsIn }) {
+  courseRng = mulberry32(seed);
+  resetBird();
+  others = new Map();
+  aliveCount = roundSize = lobby.players.length;
+  goAt = performance.now() + startsIn;
+  state = 'countdown';
+  clearTimeout(goTimer);
+  goTimer = setTimeout(go, startsIn);
+}
+
+// A timer rather than the frame loop, because hidden tabs get no animation frames but do get
+// timers. A player who can't see the game can't fly, and if they stayed alive the round could
+// never end for anyone else, so a hidden tab crashes.
+function go() {
+  if (state !== 'countdown') return;
+  state = 'play';
+  bird.vy = FLAP; flapAnim = 1; SFX.flap();
+  startUpdates();
+  if (document.hidden) die();
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && state === 'play') die();
+});
+
+function onState(data) {
+  const next = new Map();
+  for (const p of data.players) {
+    const prev = others.get(p.id);
+    next.set(p.id, { name: p.name, y: p.y, alive: p.alive, drawY: prev ? prev.drawY : p.y });
+  }
+  others = next;
+  roundSize = data.players.length;
+  aliveCount = data.players.filter((p) => p.alive).length;
+}
+
+function onResults(data) {
+  ranking = data.ranking;
+  resultsT = 0;
+  stopUpdates();
+  state = 'results';
+}
+
+function backToLobby() {
+  state = 'lobby';
+  resetBird();
+  others = new Map();
+}
+
+function startUpdates() {
+  stopUpdates();
+  updateTimer = setInterval(() => post('/update', { id: me.id, y: bird.y, score }).catch(() => {}), 100);
+}
+function stopUpdates() { clearInterval(updateTimer); updateTimer = null; }
+
+joinForm.addEventListener('submit', (e) => { e.preventDefault(); SFX.ensure(); join(nameInput.value); });
+
+// ---------- input ----------
+// START button in the lobby (host only), in canvas coordinates.
+const START_BTN = { x: W / 2 - 110, y: H * 0.74, w: 220, h: 64 };
+
+function press(px, py) {
+  SFX.ensure();
+  if (state === 'play') {
+    bird.vy = FLAP; flapAnim = 1; SFX.flap();
+  } else if (state === 'lobby' && me.id && me.id === lobby.hostId) {
+    const b = START_BTN;
+    const onButton = px === undefined || (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h);
+    if (onButton) post('/start', { id: me.id });
+  } else if (state === 'results' && resultsT > 1.5) {
+    backToLobby();
+  }
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.target === nameInput) return;   // let the name field have its keys
+  if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+    e.preventDefault(); press();
+  }
+});
+canvas.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  const r = canvas.getBoundingClientRect();
+  press((e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H);
+});
+
+// ---------- update ----------
+function update(dt) {
+  t += dt;
+  shake = Math.max(0, shake - dt * 2.2);
+  flash = Math.max(0, flash - dt * 3);
+  flapAnim = Math.max(0, flapAnim - dt * 4);
+
+  // particles
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i];
+    p.t += dt;
+    if (p.t >= p.life) { parts.splice(i, 1); continue; }
+    p.vy += 700 * dt;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+  }
+
+  if (state === 'results') {
+    resultsT += dt;
+    if (resultsT > 10) backToLobby();
+  }
+
+  if (state !== 'play' && state !== 'dead') {
+    bird.y = H * 0.44 + Math.sin(t * 3) * 9;
+    bird.rot = Math.sin(t * 3 + 1) * 0.08;
+    return;
+  }
+
+  // other birds glide toward their latest reported y (state events come every ~50 ms)
+  for (const o of others.values()) {
+    if (typeof o.y !== 'number') continue;
+    o.drawY = typeof o.drawY === 'number' ? o.drawY + (o.y - o.drawY) * Math.min(1, dt * 15) : o.y;
+  }
+
+  // bird physics (play + falling corpse)
+  bird.vy = Math.min(bird.vy + GRAVITY * dt, MAX_FALL);
+  bird.y += bird.vy * dt;
+  bird.rot = Math.max(-0.45, Math.min(1.25, bird.vy / 520));
+
+  if (bird.y < BIRD_R) { bird.y = BIRD_R; bird.vy = 0; }
+
+  // the course keeps scrolling after you crash so you can watch the others
+  const spd = pipeSpeed();
+  if (!pipes.length || pipes[pipes.length - 1].x < W - 260) spawnPipe();
+  for (const p of pipes) p.x -= spd * dt;
+  while (pipes.length && pipes[0].x + PIPE_W < -60) pipes.shift();
+
+  for (const p of pipes) {
+    if (!p.scored && p.x + PIPE_W < bird.x - BIRD_R) {
+      p.scored = true; passed++;
+      if (state === 'play') {
+        score++; SFX.point();
+        burst(bird.x + 20, bird.y, COL.gold, 8);
+      }
+    }
+  }
+
+  if (state === 'play') {
+    trail.push({ x: bird.x, y: bird.y });
+    if (trail.length > 18) trail.shift();
+
+    for (const p of pipes) {
+      if (hitPipe(p)) { die(); break; }
+    }
+
+    if (bird.y + BIRD_R >= GROUND) { bird.y = GROUND - BIRD_R; die(); }
+  } else if (state === 'dead') {
+    deathT += dt;
+    if (bird.y + BIRD_R > GROUND) { bird.y = GROUND - BIRD_R; bird.vy = 0; }
+  }
+}
+
+function hitPipe(p) {
+  const topH = p.gapY - p.gap / 2;
+  const botY = p.gapY + p.gap / 2;
+  return (circleRect(p.x, 0, PIPE_W, topH) ||
+          circleRect(p.x, botY, PIPE_W, GROUND - botY));
+}
+
+function circleRect(rx, ry, rw, rh) {
+  const cx = Math.max(rx, Math.min(bird.x, rx + rw));
+  const cy = Math.max(ry, Math.min(bird.y, ry + rh));
+  const dx = bird.x - cx, dy = bird.y - cy;
+  return dx * dx + dy * dy < BIRD_R * BIRD_R;
+}
+
+// ---------- render ----------
+function glowText(txt, x, y, size, col, blur, align) {
+  ctx.save();
+  ctx.font = 'bold ' + size + 'px "Courier New", monospace';
+  try { ctx.letterSpacing = Math.round(size * 0.12) + 'px'; } catch (e) {}
+  ctx.textAlign = align || 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = col; ctx.shadowBlur = blur;
+  ctx.fillStyle = col;
+  ctx.fillText(txt, x, y);
+  ctx.shadowBlur = blur * 0.5;
+  ctx.fillText(txt, x, y);
+  ctx.restore();
+}
+
+function drawBackground() {
+  const g = ctx.createLinearGradient(0, 0, 0, GROUND);
+  g.addColorStop(0, COL.bgTop);
+  g.addColorStop(0.62, COL.bgMid);
+  g.addColorStop(1, COL.bgLow);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, GROUND);
+
+  // stars
+  for (const s of stars) {
+    const a = 0.35 + 0.65 * Math.abs(Math.sin(t * 1.4 + s.p));
+    ctx.globalAlpha = a;
+    ctx.fillStyle = COL.white;
+    ctx.fillRect(s.x, s.y, s.r, s.r);
+  }
+  ctx.globalAlpha = 1;
+
+  // synthwave sun
+  const sx = W * 0.5, sy = GROUND - 34, sr = 105;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+  ctx.clip();
+  const sg = ctx.createLinearGradient(0, sy - sr, 0, sy + sr);
+  sg.addColorStop(0, COL.gold);
+  sg.addColorStop(0.55, '#ff7a4d');
+  sg.addColorStop(1, COL.magenta);
+  ctx.shadowColor = '#ff5ea8'; ctx.shadowBlur = 40;
+  ctx.fillStyle = sg;
+  ctx.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
+  // stripes on lower half
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = COL.bgLow;
+  let yy = sy + 6, th = 3;
+  while (yy < sy + sr) { ctx.fillRect(sx - sr, yy, sr * 2, th); yy += th + 10; th += 2; }
+  ctx.restore();
+
+  // horizon glow line
+  ctx.save();
+  ctx.strokeStyle = COL.cyan;
+  ctx.shadowColor = COL.cyan; ctx.shadowBlur = 14;
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(0, GROUND); ctx.lineTo(W, GROUND); ctx.stroke();
+  ctx.restore();
+}
+
+function drawGrid() {
+  ctx.save();
+  ctx.fillStyle = '#070013';
+  ctx.fillRect(0, GROUND, W, H - GROUND);
+  ctx.strokeStyle = 'rgba(255,43,214,0.55)';
+  ctx.shadowColor = COL.magenta; ctx.shadowBlur = 6;
+  ctx.lineWidth = 1;
+
+  // vertical fan from vanishing point
+  for (let i = -6; i <= 6; i++) {
+    ctx.beginPath();
+    ctx.moveTo(W / 2, GROUND);
+    ctx.lineTo(W / 2 + i * 110, H);
+    ctx.stroke();
+  }
+  // scrolling horizontal lines
+  const off = (t * 0.7) % 1;
+  for (let k = 0; k < 12; k++) {
+    const p = (k + off) / 12;
+    const y = GROUND + (H - GROUND) * p * p;
+    ctx.globalAlpha = 0.25 + p * 0.7;
+    ctx.lineWidth = 1 + p * 1.5;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawPipeBody(x, y, w, h, col) {
+  if (h <= 0) return;
+  ctx.save();
+  ctx.fillStyle = 'rgba(6,2,20,0.88)';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = col;
+  ctx.shadowColor = col; ctx.shadowBlur = 16;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x + 1, y - 1, w - 2, h + 2);
+  // inner accent line
+  ctx.globalAlpha = 0.35;
+  ctx.shadowBlur = 8;
+  ctx.beginPath();
+  ctx.moveTo(x + w / 2, y); ctx.lineTo(x + w / 2, y + h);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawCap(x, y, w, h, col) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(6,2,20,0.92)';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = col;
+  ctx.shadowColor = col; ctx.shadowBlur = 18;
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+  ctx.restore();
+}
+
+function drawPipes() {
+  for (const p of pipes) {
+    const col = p.i % 2 ? COL.magenta : COL.cyan;
+    const topH = p.gapY - p.gap / 2;
+    const botY = p.gapY + p.gap / 2;
+    const cw = PIPE_W + 14, cx = p.x - 7;
+    drawPipeBody(p.x, 0, PIPE_W, topH - CAP_H, col);
+    drawCap(cx, topH - CAP_H, cw, CAP_H, col);
+    drawPipeBody(p.x, botY + CAP_H, PIPE_W, GROUND - botY - CAP_H, col);
+    drawCap(cx, botY, cw, CAP_H, col);
+  }
+}
+
+function drawBird() {
+  // trail
+  ctx.save();
+  for (let i = 0; i < trail.length; i++) {
+    const tp = trail[i], a = (i / trail.length) * 0.35;
+    ctx.globalAlpha = a;
+    ctx.fillStyle = COL.cyan;
+    ctx.beginPath();
+    ctx.arc(tp.x, tp.y, BIRD_R * (0.3 + 0.6 * i / trail.length), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(bird.x, bird.y);
+  ctx.rotate(bird.rot);
+
+  // glow body
+  ctx.shadowColor = COL.cyan; ctx.shadowBlur = 22;
+  const bg = ctx.createRadialGradient(-3, -3, 2, 0, 0, BIRD_R + 2);
+  bg.addColorStop(0, '#ffffff');
+  bg.addColorStop(0.45, COL.cyan);
+  bg.addColorStop(1, '#0077aa');
+  ctx.fillStyle = bg;
+  ctx.beginPath();
+  ctx.arc(0, 0, BIRD_R, 0, Math.PI * 2);
+  ctx.fill();
+
+  // wing
+  const flap = state === 'play' || state === 'dead'
+    ? Math.sin(t * (8 + flapAnim * 26)) * (0.5 + flapAnim * 0.5)
+    : Math.sin(t * 6) * 0.4;
+  ctx.strokeStyle = COL.white;
+  ctx.shadowBlur = 10;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.ellipse(-3, 2, 8, 4.5, -0.5 + flap * 0.9, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // eye
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#04121a';
+  ctx.beginPath();
+  ctx.arc(6, -4, 2.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  if (me.name && state !== 'join') glowText(me.name, bird.x, bird.y - BIRD_R - 14, 14, COL.white, 8);
+}
+
+// Other players: same x, latest reported y, faint, with a small name tag.
+function drawOthers() {
+  if (state !== 'play' && state !== 'dead') return;
+  for (const [id, o] of others) {
+    if (id === me.id || !o.alive || typeof o.drawY !== 'number') continue;
+    ctx.save();
+    ctx.globalAlpha = 0.35;
+    ctx.shadowColor = COL.magenta; ctx.shadowBlur = 14;
+    ctx.fillStyle = COL.magenta;
+    ctx.beginPath();
+    ctx.arc(BIRD_X, o.drawY, BIRD_R, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#04121a';
+    ctx.beginPath();
+    ctx.arc(BIRD_X + 6, o.drawY - 4, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha = 0.6;
+    glowText(o.name, BIRD_X, o.drawY - BIRD_R - 10, 11, COL.white, 4);
+    ctx.restore();
+  }
+}
+
+function drawParts() {
+  ctx.save();
+  for (const p of parts) {
+    ctx.globalAlpha = 1 - p.t / p.life;
+    ctx.fillStyle = p.col;
+    ctx.shadowColor = p.col; ctx.shadowBlur = 8;
+    ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
+  }
+  ctx.restore();
+}
+
+function dim(a) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(3,0,12,' + a + ')';
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+}
+
+function drawTitle() {
+  glowText('NEON', W / 2, 110, 64, COL.cyan, 26);
+  glowText('FLAP', W / 2, 174, 64, COL.magenta, 26);
+}
+
+function drawLobby() {
+  dim(0.45);
+  drawTitle();
+  glowText('LOBBY', W / 2, 232, 18, COL.gold, 10);
+  const list = lobby.players.slice(0, 12);
+  list.forEach((p, i) => {
+    const mine = p.id === me.id, host = p.id === lobby.hostId;
+    glowText((host ? '* ' : '') + p.name + (mine ? ' (YOU)' : ''), W / 2, 266 + i * 22, 16,
+             mine ? COL.cyan : COL.white, 6);
+  });
+  if (lobby.players.length > list.length) {
+    glowText('+' + (lobby.players.length - list.length) + ' MORE', W / 2, 266 + list.length * 22, 14, COL.white, 4);
+  }
+  if (me.id && me.id === lobby.hostId) {
+    const b = START_BTN, pulse = 0.6 + 0.4 * Math.abs(Math.sin(t * 3));
+    ctx.save();
+    ctx.fillStyle = 'rgba(6,2,20,0.9)';
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.strokeStyle = COL.magenta; ctx.lineWidth = 3;
+    ctx.shadowColor = COL.magenta; ctx.shadowBlur = 20 * pulse;
+    ctx.strokeRect(b.x, b.y, b.w, b.h);
+    ctx.restore();
+    glowText('START', W / 2, b.y + b.h / 2, 30, COL.magenta, 18);
+    glowText('TAP OR PRESS SPACE', W / 2, b.y + b.h + 24, 12, 'rgba(234,252,255,0.6)', 4);
+  } else if (Math.sin(t * 4) > -0.5) {
+    glowText('WAITING FOR THE HOST', W / 2, START_BTN.y + START_BTN.h / 2, 20, COL.white, 10);
+  }
+}
+
+function drawPodium() {
+  dim(0.72);
+  glowText('RESULTS', W / 2, 70, 40, COL.gold, 22);
+  // first in the middle and highest, second on the left, third on the right
+  const slots = [
+    { place: 2, x: W / 2 - 140, h: 110, col: COL.cyan },
+    { place: 1, x: W / 2,       h: 160, col: COL.gold },
+    { place: 3, x: W / 2 + 140, h: 80,  col: COL.magenta },
+  ];
+  const base = 340, w = 124;
+  for (const s of slots) {
+    const r = ranking.find((e) => e.place === s.place);
+    if (!r) continue;
+    const mine = r.id === me.id, top = base - s.h;
+    ctx.save();
+    ctx.fillStyle = mine ? 'rgba(0,245,255,0.18)' : 'rgba(6,2,20,0.9)';
+    ctx.fillRect(s.x - w / 2, top, w, s.h);
+    ctx.strokeStyle = s.col; ctx.lineWidth = mine ? 4 : 2;
+    ctx.shadowColor = s.col; ctx.shadowBlur = mine ? 26 : 12;
+    ctx.strokeRect(s.x - w / 2, top, w, s.h);
+    ctx.restore();
+    glowText(String(s.place), s.x, top + s.h / 2, 44, s.col, 18);
+    glowText(r.name, s.x, top - 40, 16, mine ? COL.cyan : COL.white, mine ? 14 : 6);
+    glowText(String(r.score), s.x, top - 18, 18, s.col, 8);
+  }
+  ranking.filter((e) => e.place > 3).slice(0, 12).forEach((r, i) => {
+    const mine = r.id === me.id;
+    glowText(r.place + '. ' + r.name + '  ' + r.score, W / 2, base + 40 + i * 24, 16,
+             mine ? COL.cyan : 'rgba(234,252,255,0.8)', mine ? 12 : 4);
+  });
+  if (resultsT > 1.5 && Math.sin(t * 5) > -0.3) {
+    glowText('TAP FOR LOBBY', W / 2, GROUND + 50, 16, COL.white, 8);
+  }
+}
+
+function drawOverlays() {
+  if (state === 'join') {
+    dim(0.45);
+    drawTitle();
+    if (best > 0) glowText('BEST ' + best, W / 2, 230, 20, COL.gold, 12);
+  } else if (state === 'lobby') {
+    drawLobby();
+  } else if (state === 'countdown') {
+    const n = Math.ceil((goAt - performance.now()) / 1000);
+    if (n > 0) glowText(String(n), W / 2, H * 0.3, 96, COL.magenta, 30);
+    glowText('GET READY', W / 2, H * 0.3 + 80, 20, COL.white, 10);
+  } else if (state === 'play' || state === 'dead') {
+    glowText(String(score), W / 2, 78, 56, COL.white, 22);
+    glowText('ALIVE ' + aliveCount + '/' + roundSize, W - 16, 28, 14, COL.cyan, 6, 'right');
+    if (state === 'dead' && deathT > 0.45) {
+      glowText('SIGNAL LOST', W / 2, 150, 32, COL.magenta, 20);
+      glowText(newBest ? 'NEW BEST ' + best : 'BEST ' + best,
+               W / 2, 190, 16, newBest ? COL.gold : 'rgba(234,252,255,0.7)', 8);
+      glowText('WATCHING THE OTHERS...', W / 2, GROUND + 40, 14, COL.white, 6);
+    }
+  } else if (state === 'results') {
+    drawPodium();
+  }
+}
+
+function render() {
+  ctx.clearRect(0, 0, W, H);
+  ctx.save();
+  if (shake > 0) {
+    ctx.translate((Math.random() - 0.5) * 10 * shake, (Math.random() - 0.5) * 10 * shake);
+  }
+  drawBackground();
+  drawPipes();
+  drawGrid();
+  drawParts();
+  drawOthers();
+  if (state !== 'dead' || deathT < 6) drawBird();
+  ctx.restore();
+  drawOverlays();
+  if (flash > 0) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,60,90,' + (flash * 0.35).toFixed(3) + ')';
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+}
+
+// ---------- main loop ----------
+let last = performance.now();
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (dt > 1 / 30) dt = 1 / 30;   // clamp after tab switches
+  update(dt);
+  render();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------- boot ----------
+// ?name=Ada fills in the name and joins straight away; otherwise show the name form.
+const urlName = new URLSearchParams(location.search).get('name');
+let savedName = '';
+try { savedName = localStorage.getItem('neonflap.name') || ''; } catch (e) {}
+nameInput.value = urlName || savedName;
+showJoin();
+if (urlName && urlName.trim()) join(urlName);
+else nameInput.focus();
+})();
+</script>
+</body>
+</html>

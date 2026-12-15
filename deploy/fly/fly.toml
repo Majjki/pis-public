@@ -1,0 +1,27 @@
+# Fly.io config for Neon Flap. Deploy from the repo root (see README.md next to this file).
+# Change the app name to one that is free on Fly, for example neon-flap-<your initials>.
+app = "neon-flap-ai"
+primary_region = "arn" # Stockholm, the closest region to Norway
+
+[env]
+  PORT = "8080"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # The game keeps the lobby and rounds in memory, so it must be one machine that never stops
+  # while people play. Two machines would give two separate lobbies.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  # Every player holds an event stream open and sends a position update ten times a second.
+  # Fly's default limits are far lower than a full room needs.
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 400
+    hard_limit = 500
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

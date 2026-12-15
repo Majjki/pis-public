@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwen på laptopen</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/reveal.js/5.1.0/reset.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/reveal.js/5.1.0/reveal.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --natt: #1F1F1F;
+    --dag: #F8F8F8;
+    --rebell: #D4FF26;
+    --muted: #9A9A93;
+    --line: #3A3A37;
+    --card: #2A2A28;
+    --red: #FF7A6B;
+  }
+  html, body, .reveal-viewport { background: var(--natt); --r-background-color: var(--natt); }
+  .reveal .controls { color: var(--rebell); }
+  .reveal { font-family: Inter, system-ui, sans-serif; font-weight: 300; color: var(--dag); font-size: 34px; }
+  .reveal .slides { text-align: left; }
+  .reveal .slides section { height: 100%; }
+  .reveal h1, .reveal h2, .reveal h3 { font-family: Inter, system-ui, sans-serif; font-weight: 500; color: var(--dag); letter-spacing: -0.01em; text-transform: none; margin: 0 0 .6em; line-height: 1.15; }
+  .reveal h1 { font-size: 2.3em; }
+  .reveal h2 { font-size: 1.5em; }
+  .reveal h3 { font-size: 1em; color: var(--muted); font-weight: 400; }
+  .reveal p, .reveal li { line-height: 1.45; }
+  .reveal p { margin: 0 0 .7em; }
+  .reveal ul { margin: 0 0 .7em 1em; }
+  .reveal ol { margin-bottom: .7em; }
+  .reveal li { margin: .25em 0; }
+  .reveal li::marker { color: var(--rebell); }
+  .reveal strong { font-weight: 600; color: var(--rebell); }
+  .reveal a { color: var(--rebell); }
+  .reveal code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .85em; background: var(--card); padding: .05em .3em; border-radius: 4px; }
+  .reveal pre { width: 100%; box-shadow: none; margin: .4em 0 .8em; }
+  .reveal pre code { display: block; padding: .8em 1em; font-size: .62em; line-height: 1.55; border-radius: 8px; border: 1px solid var(--line); max-height: none; white-space: pre-wrap; }
+  .reveal pre .c { color: var(--muted); }
+  .reveal pre .p { color: var(--rebell); }
+  .over { font-size: .5em; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--rebell); margin-bottom: 1em; }
+  .small { font-size: .7em; color: var(--muted); }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2em; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: .8em 1em; }
+  .card h3 { margin-bottom: .3em; color: var(--dag); font-weight: 500; font-size: .9em; }
+  .card ul { font-size: .78em; margin-bottom: 0; }
+  .card p { font-size: .75em; margin: 0; }
+  .good h3 { color: var(--rebell); }
+  .bad h3 { color: var(--red); }
+  .bad li::marker { color: var(--red); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1em; margin: .6em 0 1em; }
+  .stat .n { font-size: 2.2em; font-weight: 500; color: var(--rebell); line-height: 1; }
+  .stat .l { font-size: .6em; color: var(--muted); margin-top: .4em; }
+  .reveal table { border-collapse: collapse; font-size: .7em; width: 100%; margin: 0 0 .8em; }
+  th, td { text-align: left; padding: .45em .6em; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 400; }
+  td.win { color: var(--rebell); font-weight: 500; }
+  .flow { display: flex; align-items: center; gap: .5em; margin-top: .8em; font-size: .7em; }
+  .node { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: .6em .9em; text-align: center; white-space: nowrap; }
+  .node b { display: block; font-weight: 500; }
+  .node span { color: var(--muted); font-size: .85em; }
+  .arrow { color: var(--muted); font-size: 1.2em; }
+  .box { border: 2px dashed var(--rebell); border-radius: 12px; padding: 1.4em .8em .8em; position: relative; display: flex; gap: .5em; align-items: center; }
+  .box::before { content: "srt-sandkasse"; position: absolute; top: -.75em; left: .8em; background: var(--natt); color: var(--rebell); padding: 0 .4em; font-size: .85em; font-weight: 500; }
+  .walls { font-size: .62em; color: var(--muted); margin-top: 1em; }
+  .walls b { color: var(--dag); font-weight: 500; }
+  .steps { counter-reset: s; list-style: none; margin: 0; padding: 0; }
+  .steps li { counter-increment: s; padding-left: 2em; position: relative; margin: .5em 0; }
+  .steps li::before { content: counter(s); position: absolute; left: 0; top: .05em; width: 1.4em; height: 1.4em; border-radius: 50%; background: var(--rebell); color: var(--natt); font-size: .75em; font-weight: 700; display: grid; place-items: center; }
+  .reveal section.hero h2, .reveal section.hero p { color: var(--natt); }
+  .play { display: grid; grid-template-columns: 1fr auto; gap: 1.5em; align-items: center; }
+  #qr svg { width: 380px; height: 380px; display: block; background: #fff; border-radius: 8px; }
+  .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1em; margin: .4em 0 .8em; }
+  .trio .card h3 { color: var(--rebell); font-size: 1.4em; margin: 0; }
+  .shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1em; }
+  .shots figure { margin: 0; }
+  .shots img { display: block; width: 100%; height: 470px; object-fit: cover; object-position: center 55%; border-radius: 8px; border: 1px solid var(--line); }
+  .shots figcaption { font-size: .55em; color: var(--muted); margin-top: .4em; text-align: center; }
+  .reveal .progress { color: var(--rebell); }
+  .reveal .slide-number { background: transparent; color: var(--muted); font-family: Inter, sans-serif; }
+</style>
+</head>
+<body>
+<div class="reveal">
+<div class="slides">
+
+<!-- 1 -->
+<section>
+  <div class="over">Show and tell</div>
+  <h1>En kodeagent på din egen laptop</h1>
+  <h3>Qwen og llama.cpp, og en agent i sandkasse som heter pis</h3>
+  <aside class="notes">
+    0:00 til 0:15. Hvem jeg er og hva dette er: et hobbyprosjekt, ikke et produkt.
+    Planen: kjøre modellen, hva den er god til, så agenten rundt den og hvordan Claude Code kan gi den oppgaver.
+  </aside>
+</section>
+
+<!-- 2 -->
+<section>
+  <h2>Hvorfor kjøre en modell lokalt?</h2>
+  <div class="cols">
+    <div class="card good"><h3>Bra</h3><ul>
+      <li>Koden forlater aldri maskinen</li>
+      <li>Gratis etter nedlastingen, og virker uten nett</li>
+      <li>Holder til grovarbeid som tester, navnebytter og små feilrettinger</li>
+    </ul></div>
+    <div class="card bad"><h3>Mindre bra</h3><ul>
+      <li>Tregere og svakere enn Claude og GPT</li>
+      <li>Krever en stor Mac med minst 32 GB minne</li>
+      <li>Maskinen blir varm</li>
+    </ul></div>
+  </div>
+  <p class="small">Noen kunder tillater ikke at koden deres sendes til AI-tjenester i skyen. Da kan en lokal modell være en måte å få hjelp på likevel, men sjekk kontrakten først.</p>
+  <aside class="notes">
+    0:15 til 0:45. Sett forventningene tidlig, så ingen tror dette erstatter Claude.
+    Kundepoenget er nok det mest relevante for dette rommet.
+  </aside>
+</section>
+
+<!-- 3 -->
+<section>
+  <div class="over">Del 1: kjør modellen</div>
+  <h2>To kommandoer</h2>
+<pre><code><span class="c"># llama.cpp kjører GGUF-modeller på Mac-ens GPU</span>
+<span class="p">$</span> brew install llama.cpp
+
+<span class="c"># laster ned rundt 22 GB fra Hugging Face første gang</span>
+<span class="p">$</span> llama-server -hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M \
+    --jinja -c 131072 -fa on --port 8007</code></pre>
+  <p>Åpne så <code>http://127.0.0.1:8007</code> for en chatside, eller pek et verktøy som snakker OpenAI-API-et mot <code>/v1</code>.</p>
+  <aside class="notes">
+    0:45 til 1:30. Vis gjerne den innebygde chatsiden her, det går fort.
+    Qwen4 35B-A3B er en mixture of experts: 35 milliarder parametere lagret, men bare rundt 3 milliarder brukes per token. Derfor får den plass og går fort nok.
+    UD-Q4_K_M er en 4-bits kvantisering fra Unsloth.
+  </aside>
+</section>
+
+<!-- 4 -->
+<section data-visibility="hidden">
+  <h2>Hva flaggene gjør</h2>
+  <table>
+    <tr><th>Flagg</th><th>Hvorfor</th></tr>
+    <tr><td><code>-hf repo:kvant</code></td><td>Laster ned modellen fra Hugging Face og lagrer den lokalt</td></tr>
+    <tr><td><code>--jinja</code></td><td>Bruker modellens egen chatmal. Uten den kommer verktøykall tilbake som vanlig tekst, og agenter slutter å virke</td></tr>
+    <tr><td><code>-c 131072</code></td><td>128k tokens kontekst, fordi agenter leser mange filer</td></tr>
+    <tr><td><code>-fa on</code></td><td>Flash attention, som gjør at prompten leses raskere</td></tr>
+    <tr><td><code>--spec-type draft-mtp</code></td><td>Valgfritt. Modellen gjetter noen tokens fram og sjekker dem i samme omgang, og skriver da omtrent 2,4 ganger så fort</td></tr>
+  </table>
+  <aside class="notes">
+    Reserve, vises ikke. Ikke les tabellen. Pek på --jinja, som er den folk går på, og MTP, som er fartstrikset.
+    MTP krever en llama.cpp-versjon og modellfil som støtter det. Sjekk med: llama-server --help | grep spec-type
+  </aside>
+</section>
+
+<!-- 5 -->
+<section>
+  <h2>Hvor rask er den?</h2>
+  <h3>M3 Max, 64 GB</h3>
+  <div class="stats">
+    <div class="stat"><div class="n">850</div><div class="l">tokens/s når den leser prompten</div></div>
+    <div class="stat"><div class="n">27</div><div class="l">tokens/s når den skriver</div></div>
+    <div class="stat"><div class="n">67</div><div class="l">tokens/s når den skriver med MTP</div></div>
+  </div>
+  <p>Skrivefarten følger <strong>minnebåndbredden</strong>, ikke chipgenerasjonen. For hvert token leses de aktive vektene fra minnet én gang, så en M2 Max og en M3 Max skriver omtrent like fort.</p>
+  <aside class="notes">
+    1:30 til 2:00. Det overrasket meg at M2 Max og M3 Max ga samme tokens/s.
+    Å lese prompten er regnetungt, så der betyr GPU-en noe. Å skrive er begrenset av minnet.
+    Mappen tune/ i repoet finner de beste flaggene for din Mac med llama-bench.
+  </aside>
+</section>
+
+<!-- 6 -->
+<section>
+  <h2>Hva jeg bruker den til</h2>
+  <div class="cols">
+    <div class="card good"><h3>Virker</h3><ul>
+      <li>Skrive tester for en funksjon som finnes</li>
+      <li>Rette en feil når en test viser den</li>
+      <li>Navnebytter og små porteringer som følger et mønster</li>
+      <li>Forklare eller oppsummere kode og logger uten nett</li>
+    </ul></div>
+    <div class="card bad"><h3>Virker ikke</h3><ul>
+      <li>Designvalg</li>
+      <li>Store refaktoreringer på tvers av mange filer</li>
+      <li>Oppgaver der du ikke raskt kan sjekke resultatet</li>
+    </ul></div>
+  </div>
+  <aside class="notes">
+    2:00 til 2:20. Tommelfingerregel: oppgaven trenger en billig sjekk, som en test, tsc eller en linter. Uten en sjekk kan du ikke stole på det en liten modell lager.
+  </aside>
+</section>
+
+<!-- 7 -->
+<section>
+  <div class="over">Del 2: en agent rundt modellen</div>
+  <h2>pis er pi i en sandkasse</h2>
+  <div class="flow">
+    <div class="node"><b>Deg</b><span>eller Claude Code</span></div>
+    <div class="arrow">→</div>
+    <div class="box">
+      <div class="node"><b>pi</b><span>kodeagent</span></div>
+      <div class="arrow">+</div>
+      <div class="node"><b>vakter</b><span>utvidelser</span></div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="node"><b>llama-server</b><span>127.0.0.1:8007</span></div>
+  </div>
+  <p class="walls"><b>pi</b> er en liten kodeagent med åpen kildekode. Den har ikke noe tillatelsessystem, så den kan gjøre alt du kan.
+  <b>srt</b> er Anthropics sandbox runtime, den samme som ligger bak sandkassemodusen i Claude Code. Den bruker macOS Seatbelt til å stenge ute internett, <code>~/.ssh</code> og <code>.env</code>. Agenten kan bare skrive i prosjektet, og den kan ikke endre sine egne regler.</p>
+  <aside class="notes">
+    2:20 til 3:00. Det er operativsystemet som håndhever grensen, ikke modellen. Selv om modellen går helt av sporet, kommer den ikke ut på nettet eller til hemmelighetene dine.
+    Den eneste nettverksadressen den får snakke med, er den lokale modellen.
+  </aside>
+</section>
+
+<!-- 8 -->
+<section>
+  <h2>Å jobbe med en liten modell</h2>
+  <div class="cols">
+    <div class="card good"><h3>Gi den mindre å holde styr på</h3><ul>
+      <li>Ni korte regler i <code>APPEND_SYSTEM.md</code>, som at den skal lese en fil før den endrer den</li>
+      <li>En <code>AGENTS.md</code> med prosjektets kommandoer, helst under 4000 tegn</li>
+      <li>Bare de skills du trenger, fordi hver av dem legger beskrivelsen sin i prompten</li>
+      <li>Tenkingen stoppes ved 4096 tokens, og konteksten komprimeres når den er 80 % full</li>
+    </ul></div>
+    <div class="card good"><h3>Fang feilene underveis</h3><ul>
+      <li>Én oppgave og én sjekk av gangen</li>
+      <li>Når en vakt stopper noe, får modellen vite hvorfor og hva den skal gjøre i stedet</li>
+      <li>Hjelpeskript skrives til filer i <code>.pis/</code> i stedet for <code>python -c</code>, så du kan lese dem etterpå</li>
+    </ul></div>
+  </div>
+  <p class="small">Systemprompten er lik fra økt til økt, så llama.cpp henter den fra cachen i stedet for å regne den ut på nytt hver gang.</p>
+  <aside class="notes">
+    3:00 til 3:40. Hovedpoenget: en liten modell blir dårligere jo mer den må huske. Korte regler, en kort AGENTS.md og få skills gir den mer plass til selve oppgaven.
+    Tokens koster ikke penger lokalt, men de koster tid. Alt som står i prompten, må modellen lese.
+    Uten regelen om .pis/ skrev modellen lange python -c-kommandoer som var vanskelige å lese og ikke ble lagret noe sted.
+  </aside>
+</section>
+
+<!-- 9 -->
+<section>
+  <h2>Vaktene</h2>
+  <p class="small">Små modeller endrer filer de ikke har lest, går i løkker og skriver om hele filer. Hver vakt er en kort utvidelse til pi.</p>
+  <table>
+    <tr><th>Vakt</th><th>Hva den gjør</th></tr>
+    <tr><td>destructive-gate</td><td>Spør før <code>rm</code>, <code>git reset --hard</code>, force push, <code>sed -i</code> og <code>python -c</code></td></tr>
+    <tr><td>edit-discipline</td><td>Nekter å endre en fil modellen ikke har lest, og å overskrive en fil med <code>write</code></td></tr>
+    <tr><td>quality-monitor</td><td>Gir et dytt etter tomme svar, verktøykall skrevet som tekst og samme kall to ganger på rad</td></tr>
+    <tr><td>read-guard</td><td>Kutter en lesing som ville fylt opp konteksten</td></tr>
+    <tr><td>turn-cap</td><td>Stopper en kjøring uten brukergrensesnitt etter 40 runder og ber om en rapport</td></tr>
+  </table>
+  <aside class="notes">
+    3:40 til 4:00. Meldingen modellen får når den blir stoppet, er det som gjør at den endrer kurs i stedet for å prøve det samme igjen.
+  </aside>
+</section>
+
+<!-- 10 -->
+<section>
+  <h2>Hjelper vaktene?</h2>
+  <h3>10 kodeoppgaver, 3 kjøringer hver, og skjulte tester avgjør om den består</h3>
+  <table>
+    <tr><th></th><th>Bestått</th><th>Snittid</th><th>Output-tokens</th><th>Risikable skrivinger</th></tr>
+    <tr><td>Bare pi</td><td>29 av 30</td><td>95 s</td><td>5300</td><td>19</td></tr>
+    <tr><td>Med vakter</td><td>29 av 30</td><td class="win">82 s</td><td class="win">4000</td><td class="win">5</td></tr>
+  </table>
+  <p>Like mange bestod de enkle oppgavene, men med vaktene gikk det raskere og ble mindre slurvete. På en vanskeligere oppgave klarte kjøringen med vakter den, mens den uten vakter feilet. På den vanskeligste gikk begge tom for tid.</p>
+  <aside class="notes">
+    4:00 til 4:30. Vær ærlig: vaktene gjør ikke modellen smartere. De gjør at den kaster bort mindre og ødelegger mindre.
+    Risikable skrivinger er skrivinger via skallet og overskrivinger som vaktene ville ha stoppet.
+  </aside>
+</section>
+
+<!-- 11 -->
+<section>
+  <div class="over">Del 3: Claude Code som sjef</div>
+  <h2>Delegere med <code>/pis</code></h2>
+  <ol class="steps">
+    <li>Claude skriver en kort brief og en sjekkommando, for eksempel <code>npm test -- time</code></li>
+    <li>pis gjør jobben i sandkassen, og Claude kan jobbe videre så lenge</li>
+    <li>Sjekken kjøres. Feiler den, får pis utskriften og en runde til</li>
+    <li>Claude leser diffen og godtar den, retter den eller gjør jobben på nytt</li>
+  </ol>
+  <aside class="notes">
+    4:30 til 4:50. Claude er dyr per token, og den lokale modellen er gratis. La den lokale gjøre søkingen og skrivingen, og la Claude bare vurdere resultatet.
+  </aside>
+</section>
+
+<!-- 12 -->
+<section>
+  <h2>Hvorfor delegere?</h2>
+  <div class="cols">
+    <div class="card"><h3>Bruksgrenser</h3><p>Det er søking og lesing av filer som bruker opp kvoten i en Claude-plan.</p></div>
+    <div class="card"><h3>Ryddigere kontekst</h3><p>Fildumper og mislykkede forsøk blir hos den lokale modellen. Claude ser bare briefen, rapporten og diffen, og holder seg skarpere i lange økter.</p></div>
+    <div class="card"><h3>Parallelt arbeid</h3><p>Claude jobber videre mens pis holder på. llama-server tar ett kall om gangen, så det blir én delegering av gangen.</p></div>
+    <div class="card"><h3>Mindre kode sendes ut</h3><p>Filene pis leser, blir på maskinen. Bare diffen går til Claude.</p></div>
+  </div>
+  <aside class="notes">
+    4:50 til 5:15. Token-sparing er det folk legger merke til, men den ryddigere konteksten er kanskje den største gevinsten. Claude blir dårligere når konteksten fylles opp, og hver komprimering mister detaljer.
+  </aside>
+</section>
+
+<!-- 13 -->
+<section>
+  <h2>Se den jobbe</h2>
+  <p><code>node pis-kit/tools/trace.mjs</code> starter en side på <code>127.0.0.1:8017</code> som viser:</p>
+  <ul>
+    <li>Hele tenkingen til modellen, ikke et sammendrag</li>
+    <li>Hvert verktøykall og resultatet, med diff for endringer</li>
+    <li>Hvor full konteksten er, og hvor mye som kom fra cachen</li>
+  </ul>
+  <p class="small">Siden følger delegeringer og benchmark-kjøringer mens de pågår. Den er en fin måte å lære hvordan en kodeagent faktisk jobber.</p>
+  <aside class="notes">
+    5:15 til 5:30. Bare introduser den her. Eksperimentet viser den.
+  </aside>
+</section>
+
+<!-- 14 -->
+<section data-visibility="hidden">
+  <h2>Det lønner seg ikke alltid</h2>
+  <p>En ekte kjøring: Claude delegerte et endepunkt på 85 linjer med tester.</p>
+  <ul>
+    <li>Koden var god, og Claude rettet én test.</li>
+    <li>Sjekken brukte <code>pnpm</code>, som prøvde å laste ned seg selv. Sandkassen har ikke internett, så den sto fast i 10 minutter.</li>
+    <li>Claude hadde allerede lest alle filene den trengte, så delegeringen sparte ingenting. Den kostet omtrent <strong>3 ganger</strong> så mange Claude-tokens som å gjøre jobben selv.</li>
+  </ul>
+  <p class="small">Lærdom: deleger før Claude begynner å lese, velg oppgaver med mye søking, og sørg for at sjekken virker uten nett.</p>
+  <aside class="notes">
+    Reserve, vises ikke. Hver ekstra runde Claude tar, leser hele konteksten dens på nytt. Derfor blir det dyrt å skrive brief, følge med og lese gjennom, hvis selve jobben er liten.
+  </aside>
+</section>
+
+<!-- E1 -->
+<section>
+  <div class="over">Del 4: eksperimentet</div>
+  <h2>Én oppgave, tre måter</h2>
+  <p>Gjør Neon Flap om til et flerspillerspill for hele rommet: lobby, samme bane for alle, de andre fuglene synlige, og en pall til slutt.</p>
+  <div class="trio">
+    <div class="card"><h3>1</h3><p>Claude Code alene</p></div>
+    <div class="card"><h3>2</h3><p>Claude Code som delegerer med <code>/pis</code></p></div>
+    <div class="card"><h3>3</h3><p>Bare pis, ingen stor modell</p></div>
+  </div>
+  <p class="small">Alle tre startet fra samme kode, med samme SPEC.md og samme prompt.</p>
+  <aside class="notes">
+    5:30 til 5:50. Neon Flap er et enspillerspill pis lagde for meg på 30 sekunder. Oppgaven var å gjøre det om til noe alle her kan spille sammen, og det skal vi gjøre om litt.
+  </aside>
+</section>
+
+<!-- E2 -->
+<section>
+  <h2>Først en spec og en sjekk</h2>
+  <ul>
+    <li><code>SPEC.md</code> beskriver rutene, hendelsene og hvordan spillet skal oppføre seg</li>
+    <li><code>check.mjs</code> spiller gjennom lobby, to runder, rangering og spillere som forsvinner: 34 sjekker</li>
+    <li>Sandkassen kan ikke åpne porter, så sjekken snakker HTTP med serveren gjennom minnet. Da kan pis også kjøre den</li>
+    <li>Sjekken feiler på startkoden, består på en fasit, og fanger fire feil jeg plantet med vilje</li>
+  </ul>
+  <aside class="notes">
+    5:50 til 6:20. Dette er det viktigste forarbeidet. En liten modell trenger en presis oppgave og en sjekk den kan kjøre selv.
+    Den første versjonen av sjekken startet serveren på en port, og det får sandkassen ikke lov til. Den kunne aldri ha bestått for pis. Samme felle som pnpm-historien.
+  </aside>
+</section>
+
+<!-- E3 -->
+<section>
+  <h2>Resultatet</h2>
+  <table>
+    <tr><th></th><th>1: Claude alene</th><th>2: Claude + /pis</th><th>3: bare pis</th></tr>
+    <tr><td>Tid</td><td>6:00</td><td>5:27</td><td>11:54</td></tr>
+    <tr><td>Claude, kostnad til listepris</td><td>$1,45</td><td>$1,26</td><td class="win">$0</td></tr>
+    <tr><td>Claude, output-tokens</td><td>30,8k</td><td>24,5k</td><td class="win">0</td></tr>
+    <tr><td>Lokal modell, output-tokens</td><td>0</td><td>12,9k</td><td>38,7k</td></tr>
+    <tr><td>34 sjekker</td><td>bestått</td><td>bestått</td><td>bestått</td></tr>
+  </table>
+  <p class="small">Én kjøring hver, så tallene viser ett utfall, ikke et snitt. Claude Opus 5.5 og Qwen4 35B-A3B på en M3 Max.</p>
+  <aside class="notes">
+    6:20 til 6:50. Alle tre klarte det. Bare pis var gratis, men brukte dobbelt så lang tid. Delegering sparte Claude rundt 13 prosent denne gangen.
+    I kjøring 2 ga Claude serveren til pis og skrev klienten selv mens pis jobbet. pis fikk 33 av 34 sjekker og forklarte feilen med en «timing-feil». Claude sjekket forklaringen mot testen, fant den egentlige feilen og rettet den.
+  </aside>
+</section>
+
+<!-- E4 -->
+<section>
+  <h2>Med 16 spillere på mobil</h2>
+  <div class="shots">
+    <figure><img src="img/results-16-1-claude.png" alt="Resultatskjermen fra Claude alene med 16 spillere"><figcaption>1: Claude alene</figcaption></figure>
+    <figure><img src="img/results-16-2-delegate.png" alt="Resultatskjermen fra Claude med pis, der listen ikke vises"><figcaption>2: Claude + /pis</figcaption></figure>
+    <figure><img src="img/results-16-3-pis.png" alt="Resultatskjermen fra bare pis med 16 spillere"><figcaption>3: bare pis</figcaption></figure>
+  </div>
+  <aside class="notes">
+    6:50 til 7:10. Alle tre besto de samme 34 sjekkene, men sjekken tester bare serveren. Først da jeg spilte med 16 spillere på en mobilskjerm, så jeg forskjellen.
+    I kjøring 2 er det klienten Claude skrev selv som brekker. Pallen er klippet, og listen vises ikke.
+  </aside>
+</section>
+
+<!-- E5 -->
+<section>
+  <h2>Hva jeg lærte</h2>
+  <ul>
+    <li>Med en presis spec og en sjekk klarte den lokale modellen hele jobben alene</li>
+    <li>Delegering sparer lite når Claude må skrive brief, lese gjennom og rette etterpå</li>
+    <li>pis kan gi en feil forklaring på en feil. Sjekk forklaringen, ikke bare koden</li>
+    <li>Sjekken tester bare det den tester. Alle tre besto, men bare to tålte et fullt rom</li>
+    <li>Spec og sjekk tok lengst tid å lage, og det gjorde en stor modell. Den tiden står ikke i tabellen</li>
+  </ul>
+  <aside class="notes">
+    7:10 til 7:40. Det siste punktet er det ærligste: det er forarbeidet som gjør at en liten modell lykkes. Den jobben er ikke gratis.
+  </aside>
+</section>
+
+<!-- E6 -->
+<section class="hero" data-background-color="#D4FF26">
+  <div class="over" style="color:#1F1F1F">Spill</div>
+  <div class="play">
+    <div>
+      <h2 id="playUrl" style="font-size:1.6em">http://ADRESSE:3000</h2>
+      <p>Skann koden eller åpne adressen på mobilen, skriv navnet ditt og bli med. Dette er versjonen pis lagde helt alene.</p>
+    </div>
+    <div id="qr"></div>
+  </div>
+  <aside class="notes">
+    7:40 til 9:40. Finn adressen med ipconfig getifaddr en0 og åpne foilene med den, for eksempel index.html?play=http://10.0.0.5:3000. Da vises adressen og en QR-kode her.
+    Start: node experiment/runs/3-pis/game/server.mjs
+    Vent til lobbyen er full, trykk START, spill én runde og vis pallen.
+    Stopp llama-server først, så Mac-en har krefter til overs.
+  </aside>
+</section>
+
+<!-- 16 -->
+<section class="hero" data-background-color="#D4FF26">
+  <h2>Prøv selv</h2>
+<pre><code style="background:#1F1F1F;color:#F8F8F8;border:none">brew install llama.cpp node fd ripgrep
+llama-server -hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M --jinja -c 131072 -fa on --port 8007
+cd pis-kit && ./install.sh
+cd ~/code/mitt-prosjekt && pis</code></pre>
+  <p>Lenke til repoet kommer her. Spørsmål?</p>
+  <aside class="notes">
+    9:40 til 10:00. Legg inn lenken til repoet når det er offentlig.
+  </aside>
+</section>
+
+</div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/reveal.js/5.1.0/reveal.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/reveal.js/5.1.0/plugin/notes/notes.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script>
+  // index.html?play=http://10.0.0.5:3000 puts the game address and a QR code on the play slide.
+  const playUrl = new URLSearchParams(location.search).get('play');
+  if (playUrl && /^https?:\/\//.test(playUrl)) {
+    document.getElementById('playUrl').textContent = playUrl;
+    const qr = qrcode(0, 'M');
+    qr.addData(playUrl);
+    qr.make();
+    document.getElementById('qr').innerHTML = qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true });
+  }
+</script>
+<script>
+  Reveal.initialize({
+    hash: true,
+    slideNumber: 'c/t',
+    transition: 'fade',
+    transitionSpeed: 'fast',
+    width: 1280,
+    height: 720,
+    margin: 0.08,
+    plugins: [RevealNotes],
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pis trace</title>
+<style>
+:root {
+	--bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e3e3de;
+	--code: #f1f1ed; --accent: #2f6fde; --ok: #1f8a4c; --err: #c8372d; --guard: #9b3fb5;
+	--think: #8a6d1f; --think-bg: #fbf6e6; --add: #e6f4ea; --del: #fbe9e7; --live: #e0731b;
+	--c-cached: #9fb7e0; --c-fresh: #2f6fde; --c-out: #3fae6f;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--bg: #151514; --panel: #1e1e1c; --ink: #e8e8e3; --muted: #9a9a93; --line: #33332f;
+		--code: #262623; --accent: #6ea0ff; --ok: #4cc47e; --err: #ff6b5e; --guard: #d58cf0;
+		--think: #e2c46a; --think-bg: #2a2618; --add: #1c3324; --del: #3a201d; --live: #ff9a4a;
+		--c-cached: #3d5577; --c-fresh: #6ea0ff; --c-out: #4cc47e;
+	}
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+pre { margin: 0; white-space: pre-wrap; word-break: break-word; }
+.app { display: grid; grid-template-columns: 300px 1fr; height: 100vh; }
+aside { border-right: 1px solid var(--line); overflow-y: auto; background: var(--panel); }
+aside h1 { font-size: 15px; margin: 0; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.run { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: none; color: inherit; padding: 9px 16px; cursor: pointer; font: inherit; }
+.run:hover { background: var(--code); }
+.run.sel { background: var(--code); box-shadow: inset 3px 0 var(--accent); }
+.run .t { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
+.run .s { color: var(--muted); font-size: 12px; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--live); margin-right: 6px; animation: pulse 1.2s infinite; }
+@keyframes pulse { 50% { opacity: .3; } }
+.pass { color: var(--ok); font-weight: 600; } .fail { color: var(--err); font-weight: 600; }
+main { overflow-y: auto; padding: 0 24px 80px; }
+header { position: sticky; top: 0; background: var(--bg); padding: 14px 0 10px; border-bottom: 1px solid var(--line); margin-bottom: 14px; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; z-index: 1; }
+header h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+header .stats { color: var(--muted); font-size: 13px; }
+header label { margin-left: auto; color: var(--muted); font-size: 13px; }
+.empty { color: var(--muted); padding: 40px 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 0 0 12px; }
+.card > .h { font-size: 12px; color: var(--muted); margin-bottom: 6px; display: flex; gap: 10px; flex-wrap: wrap; }
+.card > .h b { color: var(--ink); }
+.user { border-left: 3px solid var(--accent); }
+details > summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.think { background: var(--think-bg); border-radius: 6px; padding: 8px 10px; margin: 6px 0; }
+.think summary { color: var(--think); }
+.think pre { font-family: inherit; font-size: 13px; color: var(--ink); margin-top: 6px; }
+.say { margin: 6px 0; white-space: pre-wrap; }
+.tool { border: 1px solid var(--line); border-radius: 6px; margin: 8px 0; overflow: hidden; }
+.tool .bar { display: flex; gap: 8px; align-items: baseline; padding: 6px 10px; background: var(--code); }
+.tool .name { font-weight: 700; }
+.tool .arg { overflow-wrap: anywhere; }
+.tool .st { margin-left: auto; font-size: 12px; white-space: nowrap; }
+.tool .body { padding: 8px 10px; }
+.tool pre.cmd { background: var(--code); padding: 6px 8px; border-radius: 4px; }
+.res { border-top: 1px solid var(--line); padding: 6px 10px; }
+.res pre { max-height: 420px; overflow: auto; }
+.ok { color: var(--ok); } .err { color: var(--err); } .guard { color: var(--guard); }
+.del { background: var(--del); } .add { background: var(--add); }
+.del, .add { padding: 4px 8px; border-radius: 4px; margin: 3px 0; }
+.ctx { flex-basis: 100%; font-size: 12.5px; color: var(--muted); }
+.ctx .line { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 4px; }
+.ctx .line b { color: var(--ink); font-weight: 600; }
+.meter { position: relative; height: 10px; background: var(--code); border-radius: 5px; overflow: hidden; display: flex; }
+.meter.small { height: 6px; width: 120px; display: inline-flex; vertical-align: middle; }
+.meter .cached { background: var(--c-cached); } .meter .fresh { background: var(--c-fresh); } .meter .out { background: var(--c-out); }
+.meter .mark { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--err); }
+.key { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.chart { display: block; width: 100%; height: 64px; margin-top: 8px; }
+.chart rect:hover { opacity: .75; }
+.live { border-color: var(--live); }
+.live > .h b::after { content: " writing…"; color: var(--live); font-weight: 400; }
+@media (max-width: 760px) {
+	.app { grid-template-columns: 1fr; height: auto; }
+	aside { max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--line); }
+	main { padding: 0 16px 60px; overflow: visible; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+	<aside><h1>pis trace</h1><div id="runs"></div></aside>
+	<main id="main">
+		<header><h2 id="title">Pick a run</h2><span class="stats" id="stats"></span>
+			<label><input type="checkbox" id="follow" checked> follow</label>
+			<div class="ctx" id="ctx"></div></header>
+		<div id="feed"><p class="empty">Running delegations and benchmark runs are listed first.</p></div>
+		<div id="partial"></div>
+	</main>
+</div>
+<script>
+const GUARD = /^(Blocked \(|Write refused|Edit refused|\[turn-cap\]|The user denied)/;
+const $ = (id) => document.getElementById(id);
+let current = null, source = null, cwd = '', turns = 0;
+// Per turn, from pi's usage: cached = prompt tokens llama.cpp reused from its cache, fresh = prompt
+// tokens it had to compute (prefill, the slow part on a Mac), out = tokens the model wrote.
+// cached + fresh is the whole prompt, which is how full the context was on that turn.
+let usage = [];
+let info = { window: null, compactAt: null };
+const SVG = 'http://www.w3.org/2000/svg';
+
+function el(tag, cls, text) {
+	const e = document.createElement(tag);
+	if (cls) e.className = cls;
+	if (text != null) e.textContent = text;
+	return e;
+}
+const rel = (s) => (cwd ? String(s).split(cwd + '/').join('').split(`cd ${cwd} && `).join('') : String(s));
+const fmt = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n ?? 0));
+const ago = (ms) => { const s = (Date.now() - ms) / 1000; return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`; };
+
+// ---- run list ----
+async function loadRuns() {
+	let list = [];
+	try { list = await (await fetch('/api/runs')).json(); } catch { return; }
+	const box = $('runs');
+	box.textContent = '';
+	for (const r of list) {
+		const b = el('button', 'run' + (r.log === current ? ' sel' : ''));
+		b.dataset.log = r.log;
+		const t = el('div', 't');
+		if (r.live) t.append(el('span', 'dot'));
+		t.append(r.title);
+		const s = el('div', 's', `${r.sub} · ${r.live ? 'running' : ago(r.at)}`);
+		if (r.pass != null) { s.append(' · '); s.append(el('span', r.pass ? 'pass' : 'fail', r.pass ? 'PASS' : 'fail')); }
+		if (r.detail) b.title = r.detail;
+		b.append(t, s);
+		b.onclick = () => open(r);
+		box.append(b);
+	}
+	if (!current && list[0]?.live) open(list[0]);
+}
+
+// ---- one run ----
+function open(r) {
+	current = r.log;
+	source?.close();
+	cwd = ''; turns = 0; usage = [];
+	drawContext();
+	$('title').textContent = r.title;
+	$('feed').textContent = '';
+	$('partial').textContent = '';
+	stats();
+	try { history.replaceState(null, '', '#' + encodeURIComponent(r.log)); } catch {}
+	document.querySelectorAll('.run').forEach((b) => b.classList.remove('sel'));
+	loadRuns();
+	source = new EventSource('/api/stream?log=' + encodeURIComponent(r.log));
+	source.onmessage = (m) => {
+		const d = JSON.parse(m.data);
+		const stick = near();
+		for (const it of d.items ?? []) add(it);
+		if ('partial' in d) renderPartial(d.partial);
+		stats();
+		if (d.items?.some((i) => i.kind === 'assistant')) drawContext();
+		if (stick) scrollDown();
+	};
+}
+
+function stats() {
+	$('stats').textContent = turns ? `${turns} turns` : '';
+}
+
+const pct = (n, of) => (of ? `${Math.round((n / of) * 100)}%` : '');
+
+/** A bar of the context window: cached and fresh prompt tokens (and optionally output), plus the compaction mark. */
+function meter(u, small, withOut) {
+	const m = el('div', 'meter' + (small ? ' small' : ''));
+	const scale = info.window || Math.max(1, u.cached + u.fresh + u.out);
+	const seg = (cls, n) => { const s = el('div', cls); s.style.width = `${(n / scale) * 100}%`; m.append(s); };
+	seg('cached', u.cached);
+	seg('fresh', u.fresh);
+	if (withOut) seg('out', u.out);
+	if (info.compactAt && info.window) { const k = el('div', 'mark'); k.style.left = `${(info.compactAt / info.window) * 100}%`; k.title = `compaction starts at ${fmt(info.compactAt)}`; m.append(k); }
+	return m;
+}
+
+function drawContext() {
+	const box = $('ctx');
+	box.textContent = '';
+	const last = usage.at(-1);
+	if (!last) return;
+	const prompt = last.cached + last.fresh;
+	box.append(meter(last, false, false));
+	const now = el('div', 'line');
+	const b = (t) => el('b', null, t);
+	const key = (cls) => { const k = el('span', 'key'); k.style.background = `var(--c-${cls})`; return k; };
+	const s1 = el('span'); s1.append('context ', b(fmt(prompt)), info.window ? ` of ${fmt(info.window)} (${pct(prompt, info.window)})` : '');
+	const s2 = el('span'); s2.append(key('cached'), b(fmt(last.cached)), ' from cache');
+	const s3 = el('span'); s3.append(key('fresh'), b(fmt(last.fresh)), ' computed');
+	const s4 = el('span', null, info.compactAt ? `compaction at ${fmt(info.compactAt)} (red mark)` : '');
+	now.append(s1, s2, s3, s4);
+	const sum = (k) => usage.reduce((n, u) => n + u[k], 0);
+	const cached = sum('cached'), fresh = sum('fresh'), out = sum('out');
+	const run = el('div', 'line');
+	const r1 = el('span'); r1.append('whole run: ', b(fmt(fresh)), ' prompt tokens computed');
+	const r2 = el('span'); r2.append(b(fmt(cached)), ` reused from cache (${pct(cached, cached + fresh)} of all prompt tokens)`);
+	const r3 = el('span'); r3.append(key('out'), b(fmt(out)), ' written, thinking included');
+	run.append(r1, r2, r3);
+	box.append(now, run, chart());
+}
+
+/** One stacked bar per turn: cached, fresh, written. Hover a bar for its numbers. */
+function chart() {
+	const svg = document.createElementNS(SVG, 'svg');
+	svg.setAttribute('class', 'chart');
+	const W = 1000, H = 64, n = usage.length;
+	const top = Math.max(...usage.map((u) => u.cached + u.fresh + u.out)) * 1.1;
+	const scale = info.compactAt && info.compactAt < top * 1.5 ? Math.max(top, info.compactAt * 1.05) : top;
+	svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+	svg.setAttribute('preserveAspectRatio', 'none');
+	const bw = W / Math.max(n, 20);
+	usage.forEach((u, i) => {
+		let y = H;
+		const g = document.createElementNS(SVG, 'g');
+		const t = document.createElementNS(SVG, 'title');
+		t.textContent = `turn ${i + 1}: context ${fmt(u.cached + u.fresh)} (${fmt(u.cached)} cached + ${fmt(u.fresh)} computed), ${fmt(u.out)} written`;
+		g.append(t);
+		for (const [k, v] of [['cached', u.cached], ['fresh', u.fresh], ['out', u.out]]) {
+			const h = (v / scale) * H;
+			const r = document.createElementNS(SVG, 'rect');
+			r.setAttribute('x', i * bw + bw * 0.1);
+			r.setAttribute('width', bw * 0.8);
+			r.setAttribute('y', y - h);
+			r.setAttribute('height', h);
+			r.setAttribute('fill', `var(--c-${k})`);
+			g.append(r);
+			y -= h;
+		}
+		svg.append(g);
+	});
+	if (info.compactAt && info.compactAt <= scale) {
+		const l = document.createElementNS(SVG, 'line');
+		const y = H - (info.compactAt / scale) * H;
+		Object.entries({ x1: 0, x2: W, y1: y, y2: y, stroke: 'var(--err)', 'stroke-dasharray': '6 4', 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke' }).forEach(([k, v]) => l.setAttribute(k, v));
+		svg.append(l);
+	}
+	return svg;
+}
+const near = () => { const m = $('main'); return $('follow').checked && m.scrollHeight - m.scrollTop - m.clientHeight < 400; };
+const scrollDown = () => { const m = $('main'); m.scrollTop = m.scrollHeight; };
+
+function add(it) {
+	const feed = $('feed');
+	if (it.kind === 'session') { cwd = it.cwd || ''; return; }
+	if (it.kind === 'system') {
+		const c = el('div', 'card');
+		const d = el('details');
+		const total = Object.values(it.sections).reduce((n, s) => n + String(s).length, 0);
+		d.append(el('summary', null, `System prompt · ${Object.keys(it.sections).length} sections · ${total.toLocaleString()} chars`));
+		for (const [k, v] of Object.entries(it.sections)) {
+			const s = el('details');
+			s.append(el('summary', null, `${k} · ${String(v).length.toLocaleString()} chars`), el('pre', null, String(v)));
+			d.append(s);
+		}
+		c.append(d);
+		return feed.append(c);
+	}
+	if (it.kind === 'user') {
+		const c = el('div', 'card user');
+		c.append(head('User', 'the brief / message sent to the model'), el('pre', 'say', it.text));
+		return feed.append(c);
+	}
+	if (it.kind === 'assistant') {
+		turns = it.turn;
+		const raw = it.usage ?? {};
+		const u = { cached: raw.cacheRead ?? 0, fresh: raw.input ?? 0, out: raw.output ?? 0 };
+		usage.push(u);
+		const prompt = u.cached + u.fresh;
+		const c = el('div', 'card');
+		const h = head(`Turn ${it.turn}`, `context ${fmt(prompt)}${info.window ? ` (${pct(prompt, info.window)})` : ''} · ${fmt(u.cached)} cached + ${fmt(u.fresh)} computed · ${fmt(u.out)} written${it.ms ? ` · ${(it.ms / 1000).toFixed(1)} s` : ''}${it.stop && it.stop !== 'toolUse' ? ` · ${it.stop}` : ''}`);
+		h.insertBefore(meter(u, true, false), h.children[1]);
+		c.append(h);
+		if (it.error) c.append(el('div', 'err', it.error));
+		for (const b of it.blocks) c.append(block(b, false));
+		return feed.append(c);
+	}
+	if (it.kind === 'result') {
+		const t = document.querySelector(`.tool[data-id="${CSS.escape(it.id ?? '')}"]`);
+		const guard = GUARD.test(it.text);
+		const res = el('div', 'res');
+		const lines = it.text.split('\n').length;
+		const d = el('details');
+		d.open = lines <= 12 || it.error || guard;
+		d.append(el('summary', null, `result · ${lines} lines`), el('pre', null, rel(it.text)));
+		res.append(d);
+		if (t) {
+			const st = t.querySelector('.st');
+			st.textContent = guard ? '⊘ blocked by a guard' : it.error ? `✗ error${it.ms != null ? ` · ${it.ms} ms` : ''}` : `✓ ${it.ms != null ? `${it.ms} ms` : ''}`;
+			st.className = 'st ' + (guard ? 'guard' : it.error ? 'err' : 'ok');
+			return t.append(res);
+		}
+		const c = el('div', 'card');
+		c.append(head(`Result: ${it.name}`, ''), res);
+		return feed.append(c);
+	}
+	const c = el('div', 'card');
+	c.append(head(it.role ?? 'event', ''), el('pre', null, it.text));
+	feed.append(c);
+}
+
+function head(title, note) {
+	const h = el('div', 'h');
+	h.append(el('b', null, title));
+	if (note) h.append(el('span', null, note));
+	return h;
+}
+
+function block(b, live) {
+	if (b.type === 'thinking') {
+		const d = el('details', 'think');
+		d.open = live;
+		d.append(el('summary', null, `thinking · ~${fmt(Math.round(b.text.length / 4))} tokens`), el('pre', null, b.text));
+		return d;
+	}
+	if (b.type === 'toolcall') return tool(b, live);
+	return el('div', 'say', b.text);
+}
+
+function tool(b, live) {
+	const t = el('div', 'tool');
+	if (b.id) t.dataset.id = b.id;
+	let args = b.args;
+	if (live) { try { args = JSON.parse(b.text); } catch { args = null; } }
+	const bar = el('div', 'bar');
+	bar.append(el('span', 'name mono', b.name ?? 'tool'));
+	const body = el('div', 'body');
+	if (!args) body.append(el('pre', 'cmd', b.text ?? ''));
+	else if (b.name === 'bash') body.append(el('pre', 'cmd', rel(args.command)));
+	else if (b.name === 'read') bar.append(el('span', 'arg mono', rel(args.path) + (args.offset ? ` from line ${args.offset}` : '') + (args.limit ? `, ${args.limit} lines` : '')));
+	else if (b.name === 'edit') {
+		bar.append(el('span', 'arg mono', rel(args.path)));
+		for (const e of args.edits ?? [args]) body.append(el('pre', 'del', e.oldText ?? ''), el('pre', 'add', e.newText ?? ''));
+	} else if (b.name === 'write') {
+		bar.append(el('span', 'arg mono', `${rel(args.path)} · ${String(args.content ?? '').split('\n').length} lines`));
+		const d = el('details');
+		d.append(el('summary', null, 'content'), el('pre', 'add', args.content ?? ''));
+		body.append(d);
+	} else body.append(el('pre', 'cmd', rel(JSON.stringify(args, null, 2))));
+	bar.append(el('span', 'st', live ? '' : '…'));
+	t.append(bar);
+	if (body.childNodes.length) t.append(body);
+	return t;
+}
+
+function renderPartial(p) {
+	const box = $('partial');
+	box.textContent = '';
+	if (!p) return;
+	const c = el('div', 'card live');
+	c.append(head(`Turn ${p.turn}`, ''));
+	for (const b of p.blocks) c.append(block(b, true));
+	box.append(c);
+}
+
+// The window size is needed before the first turn is drawn, so load it first.
+fetch('/api/info').then((r) => r.json()).then((i) => { info = i; }).catch(() => {}).then(loadRuns).then(() => {
+	const want = decodeURIComponent(location.hash.slice(1));
+	if (want && want !== current) document.querySelectorAll('.run').forEach((b) => { if (b.dataset.log === want) b.click(); });
+});
+setInterval(loadRuns, 3000);
+</script>
+</body>
+</html>

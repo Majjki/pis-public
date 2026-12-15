@@ -1,0 +1,1 @@
+{ "name": "pis-ledger", "version": "0.1.0", "description": "pis delegations at a glance: a status line, a small pane (/pis-ledger), and Claude's measured cost per delegation", "types": "./types/index.d.ts" }
